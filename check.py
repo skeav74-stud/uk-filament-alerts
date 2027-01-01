@@ -29,9 +29,20 @@ def kilos(text):
     return total if 0.2 <= total <= 50 else None
 
 
-def minimum_order(title):
-    m = re.search(r"moq\s*[:：]?\s*(\d+)", title.lower())
-    return int(m[1]) if m else 1
+def minimum_order(title, handle="", body=""):
+    """Rolls you must buy. 0 means a bundle listing that does not say how many."""
+    for text in (title, handle, re.sub(r"<[^>]+>|&nbsp;", " ", body)):
+        m = re.search(r"(?:moq|minimum order(?: quantity)?)(?:\s*(?:is|of))?\s*[:：\-]?\s*(\d+)", text.lower())
+        if m:
+            return int(m[1])
+    return 0 if "bundle sale" in title.lower() else 1
+
+
+def free_offer(*texts):
+    """The wording of a buy-some-get-some-free offer, if the listing mentions one."""
+    text = re.sub(r"<[^>]+>|&nbsp;", " ", " ".join(texts))
+    m = re.search(r"bogof|buy\s*(?:\d+|one|two|three)\s*\+?\s*,?\s*get\s*(?:\d+|one|two)\s*(?:\w+\s*)?free", text, re.I)
+    return m[0] if m else ""
 
 
 def parse(shop, base, products):
@@ -54,7 +65,8 @@ def parse(shop, base, products):
                 "price": price,
                 "kg": kg,
                 "per_kg": round(price / kg, 2),
-                "min_order": minimum_order(title),
+                "min_order": minimum_order(title, p.get("handle", ""), p.get("body_html") or ""),
+                "offer": free_offer(title, v.get("title", ""), str(p.get("tags", "")), p.get("body_html") or ""),
                 "in_stock": bool(v.get("available")),
                 "on_sale": was > price,
             }
@@ -71,6 +83,26 @@ def annotate(items, history, today):
         days[today] = item["per_kg"]
         for day in sorted(days)[:-HISTORY_DAYS]:
             del days[day]
+    return items
+
+
+def warnings(items, old, now):
+    """Warnings that work from day one: sudden drops and prices far below the market."""
+    before = {i["id"]: i for i in old}
+    market = statistics.median(i["per_kg"] for i in items) if items else 0
+    for item in items:
+        if item.get("stale"):
+            continue
+        last = before.get(item["id"], {})
+        start, since = last.get("drop_from"), last.get("drop_since")
+        recent = since and (now - datetime.fromisoformat(since)).total_seconds() < 86400
+        if not (recent and item["per_kg"] <= start * 0.7):
+            start, since = None, None
+            if last.get("per_kg") and item["per_kg"] <= last["per_kg"] * 0.7:
+                start, since = last["per_kg"], now.isoformat()
+        item["drop_from"], item["drop_since"] = start, since
+        if item["per_kg"] <= market * 0.5:
+            item["possible_error"] = True
     return items
 
 
@@ -110,6 +142,7 @@ def main():
             errors[shop] = str(e)
             items += [{**i, "stale": True} for i in old if i["shop"] == shop]
         print(shop, errors.get(shop, "ok"))
+    warnings(items, old, now)
     items.sort(key=lambda i: i["per_kg"])
     DATA.mkdir(exist_ok=True)
     (DATA / "deals.json").write_text(json.dumps(

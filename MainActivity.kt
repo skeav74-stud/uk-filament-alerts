@@ -23,28 +23,50 @@ class MainActivity : Activity() {
             fitsSystemWindows = true
             setPadding(32, 32, 32, 0)
         }
-        val target = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            setText(prefs.getFloat("target", 7.5f).toString())
+        fun field(label: String, value: String, type: Int): EditText {
+            val box = EditText(this).apply {
+                hint = label
+                inputType = type
+                setSingleLine()
+                setText(value)
+            }
+            layout.addView(TextView(this).apply { text = label })
+            layout.addView(box)
+            return box
         }
-        val save = Button(this).apply { text = "Save alert price (£ per kg) and refresh" }
+        val target = field("Alert me below £ per kg", prefs.getFloat("target", 7.5f).toString(),
+            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        val rolls = field("Most rolls I will buy at once", prefs.getInt("rolls", 10).toString(),
+            InputType.TYPE_CLASS_NUMBER)
+        val search = field("Search (colour, type or shop)", "", InputType.TYPE_CLASS_TEXT)
+        val feed = field("Private Keepa RSS address (optional)", prefs.getString("feed", "")!!,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        val save = Button(this).apply { text = "Save and refresh" }
         val status = TextView(this)
         val list = ListView(this)
-        listOf(target, save, status, list).forEach { layout.addView(it) }
+        listOf(save, status, list).forEach { layout.addView(it) }
         setContentView(layout)
 
         fun refresh() {
             status.text = "Loading..."
+            val maxRolls = prefs.getInt("rolls", 10)
+            val words = search.text.toString().lowercase().split(" ").filter { it.isNotEmpty() }
             Thread {
                 val result = runCatching { loadDeals() }
                 runOnUiThread {
                     result.onSuccess { deals ->
-                        shown = deals.filter { it.inStock }
+                        shown = deals.filter { d ->
+                            d.inStock && d.minOrder <= maxRolls &&
+                                words.all { "${d.shop} ${d.name}".lowercase().contains(it) }
+                        }
                         status.text = "${shown.size} listings in stock, cheapest first"
                         list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, shown.map {
                             val notes = listOfNotNull(
                                 if (it.possibleError) "POSSIBLE ERROR" else null,
+                                if (it.dropFrom > 0) "was £%.2f/kg".format(it.dropFrom) else null,
+                                it.offer.ifEmpty { null },
                                 if (it.onSale) "sale" else null,
+                                if (it.minOrder == 0) "check minimum order" else null,
                                 if (it.minOrder > 1) "min ${it.minOrder} rolls" else null,
                                 if (it.stale) "old price" else null)
                             "£%.2f/kg  %s\n%s\n%s".format(it.perKg, it.shop, it.name, notes.joinToString(", "))
@@ -58,12 +80,17 @@ class MainActivity : Activity() {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(shown[position].url)))
         }
         save.setOnClickListener {
-            target.text.toString().toFloatOrNull()?.let { prefs.edit().putFloat("target", it).apply() }
+            val edit = prefs.edit()
+            target.text.toString().toFloatOrNull()?.let { edit.putFloat("target", it) }
+            rolls.text.toString().toIntOrNull()?.let { edit.putInt("rolls", it) }
+            edit.putString("feed", feed.text.toString().trim()).apply()
+            // Record the Keepa feed straight away so later entries count as new.
+            WorkManager.getInstance(this).enqueue(OneTimeWorkRequestBuilder<CheckWorker>().build())
             refresh()
         }
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        WorkManager.getInstance(this).enqueueUniquePeriodicWork("check", ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<CheckWorker>(1, TimeUnit.HOURS)
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork("check", ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<CheckWorker>(30, TimeUnit.MINUTES)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build())
         refresh()
