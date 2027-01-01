@@ -1,5 +1,5 @@
 """Collect UK PLA prices from shops' public Shopify product feeds into data/deals.json."""
-import json, re, statistics, sys, time, urllib.request
+import json, re, statistics, sys, time, urllib.error, urllib.request, urllib.robotparser
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -9,6 +9,18 @@ SHOPS = {
     "Elegoo UK": "https://uk.elegoo.com",
     "Anycubic UK": "https://uk.anycubic.com",
 }
+# Extra shops are read only if their robots.txt allows it and they price in pounds.
+EXTRA = {
+    "Jayo": ["https://uk.jayo3d.com", "https://jayo3d.com"],
+    "Overture": ["https://uk.overture3d.com", "https://overture3d.co.uk"],
+    "Polymaker": ["https://shop.polymaker.com"],
+    "3DQF": ["https://www.3dqf.co.uk"],
+    "3D FilaPrint": ["https://3dfilaprint.com"],
+    "Filamentive": ["https://www.filamentive.com"],
+    "The Pi Hut": ["https://thepihut.com"],
+    "ZedLabz": ["https://www.zedlabz.com"],
+}
+AGENT = "uk-filament-alerts (personal price checker)"
 DATA = Path(__file__).resolve().parent.parent / "data"
 HISTORY_DAYS = 30
 
@@ -106,15 +118,41 @@ def warnings(items, old, now):
     return items
 
 
+def get(url):
+    req = urllib.request.Request(url, headers={"User-Agent": AGENT})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def check_allowed(base):
+    """Raise unless the shop lets a program read its product list and sells in pounds."""
+    rules = urllib.robotparser.RobotFileParser()
+    try:
+        rules.parse(get(f"{base}/robots.txt").splitlines())
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+        rules.parse([])
+    for path in ("/meta.json", "/products.json?limit=250&page=1"):
+        if not rules.can_fetch(AGENT, base + path):
+            raise ValueError("robots.txt does not allow it")
+    currency = json.loads(get(f"{base}/meta.json")).get("currency")
+    if currency != "GBP":
+        raise ValueError(f"prices are in {currency}, not GBP")
+
+
+def extra_products(base):
+    check_allowed(base)
+    # General shops sell much besides filament, so be stricter about what counts.
+    return [p for p in fetch(base)
+            if re.search(r"\bpla\b", p.get("title", ""), re.I)
+            and "filament" in f"{p.get('title', '')} {p.get('product_type', '')}".lower()]
+
+
 def fetch(base):
     products = []
     for page in range(1, 21):
-        req = urllib.request.Request(
-            f"{base}/products.json?limit=250&page={page}",
-            headers={"User-Agent": "uk-filament-alerts (personal price checker)"},
-        )
-        with urllib.request.urlopen(req, timeout=30) as r:
-            batch = json.load(r)["products"]
+        batch = json.loads(get(f"{base}/products.json?limit=250&page={page}"))["products"]
         products += batch
         if len(batch) < 250:
             break
@@ -142,13 +180,29 @@ def main():
             errors[shop] = str(e)
             items += [{**i, "stale": True} for i in old if i["shop"] == shop]
         print(shop, errors.get(shop, "ok"))
+    skipped = {}
+    for shop, bases in EXTRA.items():
+        reasons = []
+        for base in bases:
+            try:
+                found = list(parse(shop, base, extra_products(base)))
+                if not found:
+                    raise ValueError("no PLA listings found")
+                items += annotate(found, history, now.date().isoformat())
+                break
+            except Exception as e:
+                reasons.append(f"{base}: {e}")
+        else:
+            skipped[shop] = "; ".join(reasons)
+            items += [{**i, "stale": True} for i in old if i["shop"] == shop]
+        print(shop, skipped.get(shop, "ok"))
     warnings(items, old, now)
     items.sort(key=lambda i: i["per_kg"])
     DATA.mkdir(exist_ok=True)
     (DATA / "deals.json").write_text(json.dumps(
-        {"checked": now.isoformat(timespec="minutes"), "errors": errors, "items": items}, indent=1))
+        {"checked": now.isoformat(timespec="minutes"), "errors": errors, "skipped": skipped, "items": items}, indent=1))
     (DATA / "history.json").write_text(json.dumps(history))
-    if len(errors) == len(SHOPS):
+    if len(errors) == len(SHOPS) and len(skipped) == len(EXTRA):
         sys.exit("Every shop failed")
 
 
