@@ -7,6 +7,7 @@ SHOPS = {
     "Sunlu UK": "https://uk.store.sunlu.com",
     "Eryone UK": "https://uk.eryone3d.com",
     "Elegoo UK": "https://uk.elegoo.com",
+    "Anycubic UK": "https://uk.anycubic.com",
 }
 DATA = Path(__file__).resolve().parent.parent / "data"
 HISTORY_DAYS = 30
