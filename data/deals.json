@@ -1,5 +1,5 @@
 {
- "checked": "2027-01-02T08:47+00:00",
+ "checked": "2027-01-02T09:41+00:00",
  "errors": {},
  "skipped": {
   "Jayo": "https://uk.jayo3d.com: <urlopen error [Errno -2] Name or service not known>; https://jayo3d.com: prices are in USD, not GBP",
@@ -12414,7 +12414,7 @@
    "per_kg": 11.49,
    "min_order": 1,
    "offer": "",
-   "in_stock": true,
+   "in_stock": false,
    "on_sale": true,
    "usual_per_kg": null,
    "possible_error": false,
@@ -13026,7 +13026,7 @@
    "per_kg": 11.49,
    "min_order": 1,
    "offer": "",
-   "in_stock": true,
+   "in_stock": false,
    "on_sale": true,
    "usual_per_kg": null,
    "possible_error": false,
