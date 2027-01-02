@@ -1,12 +1,12 @@
 {
- "checked": "2027-01-02T00:58+00:00",
+ "checked": "2027-01-02T01:57+00:00",
  "errors": {},
  "skipped": {
   "Jayo": "https://uk.jayo3d.com: <urlopen error [Errno -2] Name or service not known>; https://jayo3d.com: prices are in USD, not GBP",
   "Overture": "https://uk.overture3d.com: <urlopen error [Errno -2] Name or service not known>; https://overture3d.co.uk: prices are in USD, not GBP",
   "Polymaker": "https://shop.polymaker.com: prices are in USD, not GBP",
   "3DQF": "https://www.3dqf.co.uk: HTTP Error 404: Not Found",
-  "3D FilaPrint": "https://3dfilaprint.com: <urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1081)>",
+  "3D FilaPrint": "https://3dfilaprint.com: <urlopen error [Errno 104] Connection reset by peer>",
   "Filamentive": "https://www.filamentive.com: HTTP Error 404: Not Found",
   "ZedLabz": "https://www.zedlabz.com: no PLA listings found"
  },
